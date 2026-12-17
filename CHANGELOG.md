@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## 9.0.0 (unreleased)
+
+- Require Capacitor 9, Node.js 24, Android API 26 and iOS 16.
+- Update the Android build to AGP 9.4.1, Gradle 9.8.2 and compileSdk 37. Ship R8 consumer rules.
+- Use the Capacitor Swift package directly and support SwiftUI presentation with both SwiftPM and CocoaPods.
+- Preserve the active PDF preview callback across overlapping calls and anchor the iPad menu at the requested coordinates.
+
 ## [v8.0.1](https://github.com/capacitor-community/file-opener/compare/v8.0.0...v8.0.1) (2026-05-29)
 
 ### Enhancements

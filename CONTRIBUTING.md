@@ -25,9 +25,11 @@ Then, Rollup will bundle the code into a single file at `dist/plugin.js`. This f
 
 #### `npm run verify`
 
-Build and validate the android native project.
+Build the Swift package and run the Android library build and tests.
 
-This is useful to run in CI to verify that the plugin builds for Android platform.
+Run `npm run verify:ios` or `npm run verify:android` separately. Run the `CapacitorCommunityFileOpener` scheme tests on an iOS simulator. The CI workflow also installs the npm tarball into the example and builds it with CocoaPods, SwiftPM and Android (debug and R8 release).
+
+For a manual check, open a local PDF with MIME type `application/pdf`, dismiss it and reopen it. Verify error `9` for a missing file. Exercise both values of `openWithDefault`, confirm an external Android viewer can read the URI and check the iPad popover position.
 
 #### `npm run lint` / `npm run fmt`
 
@@ -37,10 +39,11 @@ This template is integrated with ESLint, Prettier. Using these tool is completel
 
 ## Publishing
 
-There is a `prepublishOnly` hook in `package.json` which prepares the plugin before publishing, so all you need to do is run:
+Before merging the migration, preserve the last reviewed Capacitor 8 commit on `8.x`. Keep the native checks workflow on both branches. Use the Node version from the checked-out branch. Run `npm ci`, `npm run build` and `npm pack`, then verify the tarball in a clean app.
 
-```shell
-npm publish
-```
+| Branch | Stable version | Publish command |
+| --- | --- | --- |
+| `master` | 9.x | `npm publish --tag latest` |
+| `8.x` | 8.x | `npm publish --tag cap8` |
 
-> **Note**: The [`files`](https://docs.npmjs.com/cli/v7/configuring-npm/package-json#files) array in `package.json` specifies which files get published. If you rename files/directories or add files elsewhere, you may need to update it.
+First run the matching command with `--dry-run` and check the package version and file list. After publishing, verify both tags with `npm view @capacitor-community/file-opener dist-tags`. Never publish a maintenance release with the default tag.

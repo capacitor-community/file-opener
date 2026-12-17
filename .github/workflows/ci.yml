@@ -1,0 +1,118 @@
+name: Native checks
+on:
+  push:
+    branches: [master, 8.x]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: brew list swiftlint || brew install swiftlint
+      - run: npm run lint
+        if: github.ref_name != '8.x' && github.base_ref != '8.x'
+      - run: npm run build
+      - run: npm run verify:ios
+      - name: Run Swift tests
+        run: |
+          simulator=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for k,v in json.load(sys.stdin)["devices"].items() if "iOS" in k for d in v if d["name"].startswith("iPhone")))')
+          xcodebuild -scheme CapacitorCommunityFileOpener -destination "id=$simulator" test
+      - run: npm pack
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugin
+          path: '*.tgz'
+          if-no-files-found: error
+
+  integration:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: android
+            os: ubuntu-latest
+          - platform: CocoaPods
+            os: macos-26
+          - platform: SPM
+            os: macos-26
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/setup-java@v5
+        if: matrix.platform == 'android'
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v3
+        if: matrix.platform == 'android'
+        with:
+          packages: 'platform-tools'
+      - name: Verify Android library
+        if: matrix.platform == 'android'
+        run: |
+          sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0'
+          npm ci
+          npm run verify:android
+      - uses: actions/download-artifact@v5
+        with:
+          name: plugin
+          path: ${{ runner.temp }}/package
+      - name: Install npm tarball
+        working-directory: example-app
+        run: |
+          npm ci
+          npm install --no-save "$RUNNER_TEMP"/package/*.tgz
+          test ! -L node_modules/@capacitor-community/file-opener
+          npm run build
+      - name: Check installed Capacitor and plugin versions
+        working-directory: example-app
+        env:
+          TARGET_BRANCH: ${{ github.base_ref || github.ref_name }}
+        run: |
+          node <<'NODE'
+          const assert = require('node:assert/strict');
+          const plugin = require('./node_modules/@capacitor-community/file-opener/package.json');
+          const core = require('./node_modules/@capacitor/core/package.json');
+          const major = plugin.version.split('.')[0];
+          assert.equal(plugin.version, require('../package.json').version);
+          assert.equal(core.version.split('.')[0], major);
+          if (process.env.TARGET_BRANCH === '8.x') assert.equal(major, '8');
+          if (process.env.TARGET_BRANCH === 'master') assert.equal(major, '9');
+          NODE
+      - name: Build Android debug and release
+        if: matrix.platform == 'android'
+        working-directory: example-app
+        run: |
+          npx cap sync android
+          cd android
+          ./gradlew assembleDebug assembleRelease
+          if [[ $(node -p "require('../package.json').version.split('.')[0]") == 9 ]]; then
+            test -s app/build/outputs/mapping/release/mapping.txt
+          fi
+      - name: Build CocoaPods app
+        if: matrix.platform == 'CocoaPods'
+        working-directory: example-app
+        run: |
+          npx cap sync ios
+          xcodebuild -workspace ios/App/App.xcworkspace -scheme App -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO build
+      - name: Build SwiftPM app
+        if: matrix.platform == 'SPM'
+        working-directory: example-app
+        run: |
+          mv ios "$RUNNER_TEMP/original-ios"
+          npx cap add ios --packagemanager SPM
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO build

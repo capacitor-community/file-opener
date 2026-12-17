@@ -17,16 +17,10 @@ export interface FileOpenerOptions {
    */
   contentType?: string;
   /**
-   * Use the default platform chooser, if true, otherwise:
-   * On Android: it will show "Open File in.." title of the chooser dialog, the system will always present the chooser dialog
-   * even if the user has chosen a default one and if no activity is found to handle the file, the system will still
-   * present a dialog with the specified title and an error message No application can perform this action
-   * On iOS: it will presents a menu restricted to a list of apps capable of opening the current document.
-   * This determination is made based on the document type and on the document types supported by the installed apps.
-   * To support one or more document types, an app must register those types in its Info.plist file
-   * using the CFBundleDocumentTypes key.
-   *
-   * (optional) default value is true
+   * Defaults to true. Android opens the default viewer or shows the system chooser.
+   * Set false to request the chooser even when a default viewer exists.
+   * On iOS, true resolves after the preview closes and false resolves when the menu opens.
+   * Dismiss the current preview or menu before opening another file on iOS.
    *
    * @since 1.0.0
    */
@@ -38,7 +32,7 @@ export interface FileOpenerOptions {
    *
    * @since 1.0.3
    */
-   chooserPosition?: {
+  chooserPosition?: {
     x: number;
     y: number;
   };

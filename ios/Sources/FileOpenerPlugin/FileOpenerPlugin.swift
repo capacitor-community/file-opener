@@ -1,124 +1,134 @@
-import Foundation
 import Capacitor
-/**
- * Please read the Capacitor iOS Plugin Development Guide
- * here: https://capacitorjs.com/docs/plugins/ios
- */
+import UIKit
+
 @objc(FileOpenerPlugin)
 public class FileOpenerPlugin: CAPPlugin, UIDocumentInteractionControllerDelegate, CAPBridgedPlugin {
-    public let identifier = "FileOpenerPlugin" 
-    public let jsName = "FileOpener" 
+    public let identifier = "FileOpenerPlugin"
+    public let jsName = "FileOpener"
     public let pluginMethods: [CAPPluginMethod] = [
-        CAPPluginMethod(name: "open", returnType: CAPPluginReturnPromise),
-    ] 
+        CAPPluginMethod(name: "open", returnType: CAPPluginReturnPromise)
+    ]
 
-    var documentInteractionController : UIDocumentInteractionController!
-    var call: CAPPluginCall!
+    private var interaction: UIDocumentInteractionController?
+    private var previewCall: CAPPluginCall?
+    private weak var presenter: UIViewController?
 
     @objc func open(_ call: CAPPluginCall) {
-        guard self.bridge != nil else {
-            call.reject("Internal error. Bridge not found!", "1")
-            return
-        }
-        guard let filePath = call.options["filePath"] as? String else {
+        guard let path = call.getString("filePath"), !path.isEmpty else {
             call.reject("Must provide a filePath", "2")
             return
         }
-        let contentType = call.getString("contentType")
-        let openWithDefault = call.getBool("openWithDefault") ?? true
-
-        self.call = call
-
-        DispatchQueue.main.async(execute: {
-
-            var fileURL: URL
-            let decodedPath = filePath.removingPercentEncoding
-
-            if (filePath == decodedPath) {
-                let filePathReplaced = filePath.replacingOccurrences(of: "file://", with: "")
-                fileURL = URL(fileURLWithPath: filePathReplaced)
-            } else {
-                fileURL = URL(string: filePath)!
-            }
-
-            let fileManager = FileManager.default
-            if !fileManager.fileExists(atPath: fileURL.path) {
-                call.reject("File does not exist", "9")
-                return
-            }
-
-            var uti: String?;
-            if let mime = contentType, !mime.isEmpty {
-                uti = MimeTypeConverter.mimeToUti(mime)
-            } else {
-                if fileURL.pathExtension.isEmpty {
-                    call.reject("Failed to determine the file type because extension is missing", "2")
-                    return;
-                }
-                uti = MimeTypeConverter.fileExtensionToUti(fileURL.pathExtension)
-            }
-
-            guard let uti = uti else {
-                call.reject("Failed to determine type of the file to open", "10")
-                return
-            }
-
-
-            self.documentInteractionController = UIDocumentInteractionController.init(url: fileURL)
-            self.documentInteractionController.uti = uti
-            self.documentInteractionController.delegate = self
-            
-            var wasOpened = false;
-
-            if (openWithDefault) {
-                wasOpened = self.documentInteractionController.presentPreview(animated: true)
-            } else {
-                guard let view = self.bridge?.viewController?.view else {
-                    call.reject("Internal error. View not found!", "1")
-                    return
-                }
-                if UIDevice.current.userInterfaceIdiom == .pad {
-                    if
-                        let chooserPosition = call.options["chooserPosition"] as? JSObject,
-                        let x = chooserPosition["x"] as? Float,
-                        let y = chooserPosition["y"] as? Float
-                    {
-                        let rect = CGRect(x: 0, y: 0, width: CGFloat(x), height: CGFloat(y));
-                        wasOpened = self.documentInteractionController.presentOpenInMenu(from: rect, in: view, animated: true)
-                    } else {
-                        let activityViewController = UIActivityViewController(activityItems: [fileURL], applicationActivities: nil)
-                        activityViewController.popoverPresentationController?.permittedArrowDirections = UIPopoverArrowDirection(rawValue: 0)
-                        activityViewController.popoverPresentationController?.sourceView = view
-                        activityViewController.popoverPresentationController?.sourceRect = CGRect(x: view.frame.midX, y: view.frame.midY, width: 0, height: 0)
-                        self.bridge?.viewController?.present(activityViewController, animated: true, completion: nil)
-                        wasOpened = true
-                    }
-                } else {
-                    let rect = CGRect(x: 0, y: 0, width: view.frame.width, height: view.frame.height);
-                    wasOpened = self.documentInteractionController.presentOpenInMenu(from: rect, in: view, animated: true)
-                }
-            }
-
-            if (wasOpened == false) {
-                call.reject("Failed to open the file preview", "8")
-                return
-            } else {
-                if (openWithDefault == false) {
-                    self.call.resolve()
-                }
-            }
-        })
-    }
-    
-    public func documentInteractionControllerViewControllerForPreview(_ controller: UIDocumentInteractionController) -> UIViewController {
-        var presentingViewController = bridge?.viewController;
-        while (presentingViewController?.presentedViewController != nil && ((presentingViewController?.presentedViewController!.isBeingDismissed) != nil)) {
-            presentingViewController = presentingViewController?.presentedViewController;
+        let url = Self.localURL(path)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            call.reject("File does not exist", "9")
+            return
         }
-        return presentingViewController!;
-    }
-    public func documentInteractionControllerDidEndPreview(_ controller: UIDocumentInteractionController) {
-        self.call.resolve()
+
+        let type: String?
+        if let mime = call.getString("contentType"), !mime.isEmpty {
+            type = MimeTypeConverter.mimeToUti(mime)
+        } else if !url.pathExtension.isEmpty {
+            type = MimeTypeConverter.fileExtensionToUti(url.pathExtension)
+        } else {
+            call.reject("Failed to determine the file type because extension is missing", "2")
+            return
+        }
+        guard let uti = type else {
+            call.reject("Failed to determine type of the file to open", "10")
+            return
+        }
+        DispatchQueue.main.async {
+            self.present(url, uti: uti, call: call)
+        }
     }
 
+    static func localURL(_ path: String) -> URL {
+        if let url = URL(string: path), url.isFileURL {
+            return url
+        }
+        return URL(fileURLWithPath: path)
+    }
+
+    static func anchor(_ position: JSObject?, in bounds: CGRect) -> CGRect {
+        guard let pointX = position?["x"] as? NSNumber, let pointY = position?["y"] as? NSNumber,
+              pointX.doubleValue.isFinite, pointY.doubleValue.isFinite else {
+            return CGRect(x: bounds.midX, y: bounds.midY, width: 0, height: 0)
+        }
+        return CGRect(x: min(max(pointX.doubleValue, bounds.minX), bounds.maxX - 1),
+                      y: min(max(pointY.doubleValue, bounds.minY), bounds.maxY - 1),
+                      width: 1, height: 1)
+    }
+
+    private func present(_ url: URL, uti: String, call: CAPPluginCall) {
+        guard let bridgeController = bridge?.viewController, let window = bridgeController.view.window else {
+            call.reject("Internal error. View not found!", "1")
+            return
+        }
+        var host = window.rootViewController ?? bridgeController
+        while let next = host.presentedViewController, next !== host {
+            guard !next.isBeingDismissed else {
+                call.reject("A presentation is being dismissed", "8")
+                return
+            }
+            host = next
+        }
+        guard interaction == nil, !host.isBeingDismissed, let view = host.viewIfLoaded else {
+            call.reject("A file is already being presented", "8")
+            return
+        }
+
+        let controller = UIDocumentInteractionController(url: url)
+        controller.uti = uti
+        controller.delegate = self
+        interaction = controller
+        presenter = host
+        if call.getBool("openWithDefault") ?? true {
+            previewCall = call
+            if !controller.presentPreview(animated: true) {
+                clearInteraction()
+                call.reject("Failed to open the file preview", "8")
+            }
+            return
+        }
+
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        let position = call.getObject("chooserPosition")
+        let rect = isPad ? Self.anchor(position, in: view.bounds) : view.bounds
+        if isPad && position == nil {
+            let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+            sheet.popoverPresentationController?.permittedArrowDirections = []
+            sheet.popoverPresentationController?.sourceView = view
+            sheet.popoverPresentationController?.sourceRect = rect
+            sheet.completionWithItemsHandler = { [weak self] _, _, _, _ in self?.clearInteraction() }
+            host.present(sheet, animated: true)
+        } else if !controller.presentOpenInMenu(from: rect, in: view, animated: true) {
+            clearInteraction()
+            call.reject("Failed to open the file preview", "8")
+            return
+        }
+        call.resolve()
+    }
+
+    private func clearInteraction() {
+        interaction = nil
+        presenter = nil
+        previewCall = nil
+    }
+
+    public func documentInteractionControllerViewControllerForPreview(
+        _ controller: UIDocumentInteractionController
+    ) -> UIViewController {
+        presenter ?? bridge?.viewController ?? UIViewController()
+    }
+
+    public func documentInteractionControllerDidEndPreview(_ controller: UIDocumentInteractionController) {
+        guard controller === interaction else { return }
+        let call = previewCall
+        clearInteraction()
+        call?.resolve()
+    }
+
+    public func documentInteractionControllerDidDismissOpenInMenu(_ controller: UIDocumentInteractionController) {
+        if controller === interaction { clearInteraction() }
+    }
 }
