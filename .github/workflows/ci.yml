@@ -57,6 +57,8 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      - uses: android-actions/setup-android@v3
+        if: matrix.platform == 'android'
       - name: Verify Android library
         if: matrix.platform == 'android'
         run: |
