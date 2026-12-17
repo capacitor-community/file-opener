@@ -46,6 +46,7 @@ This plugin is similar to cordova-plugin-file-opener2 but without installation s
 
 | Capacitor version | Plugin version |
 | ----------------- | -------------- |
+| 9.x               | 9.x            |
 | 8.x               | 8.x            |
 | 7.x               | 7.x            |
 | 6.x               | 6.x            |
@@ -55,9 +56,11 @@ This plugin is similar to cordova-plugin-file-opener2 but without installation s
 ## Installation
 
 ```bash
-npm install @capacitor-community/file-opener
+npm install @capacitor-community/file-opener@^9.0.0
 npx cap sync
 ```
+
+Version 9 requires Capacitor 9 and Node.js 24 or newer. For Capacitor 8, install `@capacitor-community/file-opener@8` and run `npx cap sync`.
 
 ## Usage
 
@@ -114,12 +117,12 @@ Method to open a file.
 
 file open method options
 
-| Prop                  | Type                                   | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Since |
-| --------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----- |
-| **`filePath`**        | <code>string</code>                    | file path                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | 1.0.0 |
-| **`contentType`**     | <code>string</code>                    | MIME type (optional)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | 1.0.0 |
-| **`openWithDefault`** | <code>boolean</code>                   | Use the default platform chooser, if true, otherwise: On Android: it will show "Open File in.." title of the chooser dialog, the system will always present the chooser dialog even if the user has chosen a default one and if no activity is found to handle the file, the system will still present a dialog with the specified title and an error message No application can perform this action On iOS: it will presents a menu restricted to a list of apps capable of opening the current document. This determination is made based on the document type and on the document types supported by the installed apps. To support one or more document types, an app must register those types in its Info.plist file using the CFBundleDocumentTypes key. (optional) default value is true | 1.0.0 |
-| **`chooserPosition`** | <code>{ x: number; y: number; }</code> | (iOS only; iPad only) Position to anchor the chooser (ShareSheet) menu in the view (optional) Please note that this is applicable only when the application runs on iPad and when openWithDefault is false, otherwise this is ignored                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | 1.0.3 |
+| Prop                  | Type                                   | Description                                                                                                                                                                                                                                                                                                        | Since |
+| --------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----- |
+| **`filePath`**        | <code>string</code>                    | file path                                                                                                                                                                                                                                                                                                          | 1.0.0 |
+| **`contentType`**     | <code>string</code>                    | MIME type (optional)                                                                                                                                                                                                                                                                                               | 1.0.0 |
+| **`openWithDefault`** | <code>boolean</code>                   | Defaults to true. Android opens the default viewer or shows the system chooser. Set false to request the chooser even when a default viewer exists. On iOS, true resolves after the preview closes and false resolves when the menu opens. Dismiss the current preview or menu before opening another file on iOS. | 1.0.0 |
+| **`chooserPosition`** | <code>{ x: number; y: number; }</code> | (iOS only; iPad only) Position to anchor the chooser (ShareSheet) menu in the view (optional) Please note that this is applicable only when the application runs on iPad and when openWithDefault is false, otherwise this is ignored                                                                              | 1.0.3 |
 
 </docgen-api>
 
@@ -131,29 +134,16 @@ When an error is thrown, one of the following codes (as a string value) will be 
 | ----: | :------------------- |
 |   '1' | `INTERNAL_ERROR`     |
 |   '2' | `INVALID_ARGUMENT`   |
-| ' '8' | `FILE_NOT_SUPPORTED` |
+|   '8' | `FILE_NOT_SUPPORTED` or viewer unavailable, including an active iOS presentation |
 |   '9' | `FILE_NOT_FOUND`     |
 |  '10' | `UNKNOWN`            |
 
 ### Android
 
-If you app needs to open files in the external directories, then within your `AndroidManifest.xml` file, change the following:
-
-```diff
-<?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.example">
-
-+  <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
-
-</manifest>
-```
+Use minSdk 26 or higher and compileSdk 37. The plugin grants the viewer temporary read access to a content URI. Keep local files in app storage and ensure your app can read any supplied content URI. The npm package includes consumer rules for R8.
 
 ### iOS
 
-You'll need to set ios/App/Podfile to version 15 or higher (for more details please [see](https://capacitorjs.com/docs/ios#ios-support))
+Set the app deployment target to iOS 16 or later. Swift Package Manager and CocoaPods are supported. For CocoaPods, also set `platform :ios, '16.0'` in `ios/App/Podfile`. Run `npx cap sync ios` after installation.
 
-```
-platform :ios '15.0'
-```
-
-then `npx cap sync ios`
+By default, the promise resolves when the preview closes. With `openWithDefault: false`, it resolves when the menu is presented. Dismiss the current preview or menu before opening another file. A concurrent presentation is rejected with code `8`. On iPad, `chooserPosition` specifies the popover anchor in points relative to the presenting view.
